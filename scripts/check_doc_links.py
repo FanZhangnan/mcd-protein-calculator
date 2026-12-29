@@ -9,6 +9,9 @@
 只检查图片扩展名；``http(s)://``、``#锚点``、含 ``*`` 的 glob 模式一律跳过
 （glob 是「这类文件的命名规则」，不是某一个具体文件）。
 
+反引号里的路径如果被 ``.gitignore`` 排除（本机留存的截图），在全新克隆里不存在，
+不算坏链接；Markdown 图片和 ``<img>`` 这类会渲染出来的引用不享受这个豁免。
+
 非图片的代码块路径（例如 ``~/.workbuddy/mcp.json``、仓库外的证据目录）属于
 散文描述，不是渲染出来的链接，因此不在坏链接范围内。
 
@@ -17,6 +20,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,6 +39,16 @@ EXTERNAL_EVIDENCE = ("11-SKILL新会话测试证据/", "17-evidence/")
 
 def is_external(url: str) -> bool:
     return url.startswith(("http://", "https://", "//", "mailto:", "#", "data:", "file://"))
+
+
+def is_gitignored(path: str) -> bool:
+    """这个路径是否被 .gitignore 排除（即有意只留在本机，不随仓库发布）。"""
+    try:
+        return subprocess.run(
+            ["git", "check-ignore", "-q", "--", path], cwd=ROOT, capture_output=True, timeout=10
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def main() -> int:
@@ -66,6 +80,10 @@ def main() -> int:
             checked += 1
             candidates = [(doc.parent / clean), (ROOT / clean)]
             if not any(c.exists() for c in candidates):
+                # 反引号里写的是「文件在哪」，不是渲染出来的图。被 .gitignore 排除的
+                # 本机截图在全新克隆里本来就不存在，不算坏链接。渲染的图片链接仍然要查。
+                if kind == "code" and is_gitignored(clean):
+                    continue
                 broken.append(f"{rel} [{kind}] {url}")
     print(f"扫描 {len(docs)} 个 Markdown，检查图片引用 {checked} 条")
     if broken:
